@@ -292,6 +292,7 @@
           <option value="google/gemini-4-hydrogen">Gemini 4 Hydrogen (balanced)</option>
           <option value="openai/gpt-6.1-terra">GPT-6.1 Terra (thorough)</option>
         </select>
+        <span id="model-status" style="color:var(--muted);font-size:0.8em;margin-left:8px;"></span>
       </div>
     </details>
   </div>
@@ -489,6 +490,38 @@ function highlightTerms(text, query) {
   return result;
 }
 
+// --- Live model availability check (runs once at page load) ---
+// The static options in the dropdown are the fallback. We check OpenRouter's
+// public catalog and disable any option whose slug has been retired, so the
+// dropdown can never offer a model that will 404. (Added 2026-12-13 after
+// gemini-2.5-flash and claude-sonnet-4 silently retired.)
+(async function checkModels() {
+  const sel = document.getElementById('ai-model');
+  const status = document.getElementById('model-status');
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/models');
+    if (!res.ok) return;
+    const data = await res.json();
+    const live = new Set(data.data.map(m => m.id));
+    let dead = 0;
+    for (const opt of sel.options) {
+      if (!live.has(opt.value)) {
+        opt.disabled = true;
+        opt.textContent += ' — no longer available';
+        dead++;
+        if (opt.selected) {
+          opt.selected = false;
+          const firstLive = [...sel.options].find(o => !o.disabled);
+          if (firstLive) firstLive.selected = true;
+        }
+      }
+    }
+    if (dead > 0 && status) status.textContent = '⚠ some models retired — selection updated';
+  } catch (e) {
+    // OpenRouter unreachable: keep static options as-is
+  }
+})();
+
 // AI Q&A
 async function doAsk() {
   const query = document.getElementById('query').value.trim();
@@ -496,6 +529,7 @@ async function doAsk() {
 
   // API key is handled server-side by the Cloudflare Worker
   const model = document.getElementById('ai-model').value;
+
   const workerUrl = 'https://ask-the-corpus.markr9805.workers.dev';
   const answerDiv = document.getElementById('ai-answer');
   const answerText = document.getElementById('ai-answer-text');
